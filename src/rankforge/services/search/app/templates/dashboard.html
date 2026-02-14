@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Rankforge Dashboard</title>
+    <style>
+      body {
+        font-family: ui-sans-serif, system-ui, -apple-system;
+        margin: 0;
+        background: #0b0b0f;
+        color: #f5f5f7;
+      }
+      .wrap {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 40px 20px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+      }
+      .card {
+        background: #13131a;
+        border: 1px solid #232331;
+        border-radius: 16px;
+        padding: 16px;
+      }
+      .muted {
+        color: #a3a3b2;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 14px;
+      }
+      th,
+      td {
+        border-bottom: 1px solid #232331;
+        padding: 10px 8px;
+        text-align: left;
+      }
+      a {
+        color: #9aa6ff;
+        text-decoration: none;
+      }
+      .pill {
+        display: inline-block;
+        padding: 4px 10px;
+        border: 1px solid #2b2b3b;
+        border-radius: 999px;
+        font-size: 12px;
+        color: #c9c9da;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div
+        style="
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        "
+      >
+        <div>
+          <h1 style="margin: 0">Dashboard</h1>
+          <div class="muted">Rankforge MVP metrics</div>
+        </div>
+        <div>
+          <div style="display: flex; gap: 10px; align-items: center">
+            <a class="pill" href="/">Search</a>
+            <form action="/api/clear_log" method="post" style="margin: 0">
+              <button
+                class="pill"
+                type="submit"
+                style="background: #13131a; cursor: pointer"
+              >
+                Clear log
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid" style="margin-top: 18px">
+        <div class="card">
+          <div class="muted">Queries (total)</div>
+          <div style="font-size: 28px; font-weight: 700">{{ count }}</div>
+        </div>
+        <div class="card">
+          <div class="muted">Latency p50 (ms)</div>
+          <div style="font-size: 28px; font-weight: 700">{{ p50 }}</div>
+        </div>
+        <div class="card">
+          <div class="muted">Latency p95 (ms)</div>
+          <div style="font-size: 28px; font-weight: 700">{{ p95 }}</div>
+        </div>
+        <div class="card">
+          <div class="muted">Shards</div>
+          <div style="margin-top: 8px">
+            {% for s in shards %}
+            <div class="pill" style="margin: 4px 6px 0 0">{{ s }}</div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      <div class="grid" style="margin-top: 12px">
+        <div class="card">
+          <div class="muted">Docs indexed</div>
+          <div style="font-size: 28px; font-weight: 700">
+            {{ index.num_docs }}
+          </div>
+        </div>
+        <div class="card">
+          <div class="muted">Unique terms</div>
+          <div style="font-size: 28px; font-weight: 700">
+            {{ index.num_terms }}
+          </div>
+        </div>
+        <div class="card">
+          <div class="muted">Total postings</div>
+          <div style="font-size: 28px; font-weight: 700">
+            {{ index.total_postings }}
+          </div>
+        </div>
+        <div class="card">
+          <div class="muted">Index dir</div>
+          <div class="pill" style="margin-top: 8px">{{ index.index_dir }}</div>
+        </div>
+      </div>
+      <div class="card" style="margin-top: 12px">
+        <div style="font-weight: 700">Shard DBs</div>
+        <div class="muted">Stats read directly from SQLite files</div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Shard</th>
+              <th>DB Exists</th>
+              <th>Size (KB)</th>
+              <th>Postings Rows</th>
+              <th>DB Path</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in index.shards %}
+            <tr>
+              <td>{{ s.shard_id }}</td>
+              <td>{% if s.db_exists %}✅{% else %}❌{% endif %}</td>
+              <td>{{ s.db_kb }}</td>
+              <td>{{ s.postings_rows }}</td>
+              <td class="muted small">{{ s.db_path }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+
+        {% for s in index.shards %} {% if s.error %}
+        <p class="muted small">Shard {{ s.shard_id }} error: {{ s.error }}</p>
+        {% endif %} {% endfor %}
+      </div>
+
+      <div class="card" style="margin-top: 14px">
+        <div
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+          "
+        >
+          <div>
+            <div style="font-weight: 700">Recent Queries</div>
+            <div class="muted">
+              Last {{ query_log|length }} (showing up to 25)
+            </div>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Query</th>
+              <th>Results</th>
+              <th>Total (ms)</th>
+              <th>Shard times (ms)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in query_log %}
+            <tr>
+              <td>{{ r.q }}</td>
+              <td>{{ r.results }}</td>
+              <td>{{ r.total_ms }}</td>
+              <td>{{ r.shard_ms }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <p class="muted" style="margin-top: 14px">
+        Tip: run a few searches and watch this update live (refresh page).
+      </p>
+    </div>
+  </body>
+</html>

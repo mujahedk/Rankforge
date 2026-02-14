@@ -1,0 +1,1 @@
+Cosine similarity compares vectors. TF-IDF vectors are common in information retrieval.

@@ -1,0 +1,11 @@
+doc_id,title,url
+0,Intro to Machine Learning,/docs/0
+1,Deep Learning Overview,/docs/1
+2,How Search Engines Work,/docs/2
+3,Understanding PageRank,/docs/3
+4,SQLite and Indexing,/docs/4
+5,Distributed Systems Basics,/docs/5
+6,Python + FastAPI,/docs/6
+7,Cosine Similarity + TF-IDF,/docs/7
+8,Graph Algorithms,/docs/8
+9,Information Retrieval Concepts,/docs/9

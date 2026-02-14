@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Rankforge</title>
+    <style>
+      body {
+        font-family: ui-sans-serif, system-ui, -apple-system;
+        margin: 0;
+        background: #0b0b0f;
+        color: #f5f5f7;
+      }
+      .wrap {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 56px 20px;
+      }
+      .card {
+        background: #13131a;
+        border: 1px solid #232331;
+        border-radius: 16px;
+        padding: 24px;
+      }
+      input {
+        width: 100%;
+        padding: 14px 16px;
+        border-radius: 12px;
+        border: 1px solid #2b2b3b;
+        background: #0f0f15;
+        color: #fff;
+        font-size: 16px;
+      }
+      button {
+        margin-top: 12px;
+        padding: 12px 16px;
+        border-radius: 12px;
+        border: 1px solid #2b2b3b;
+        background: #1c1cff;
+        color: #fff;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      a {
+        color: #9aa6ff;
+        text-decoration: none;
+      }
+      .muted {
+        color: #a3a3b2;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1 style="margin: 0 0 10px 0">Rankforge</h1>
+      <p class="muted" style="margin: 0 0 24px 0">
+        Sharded TF-IDF + PageRank search engine (MVP scaffolding).
+      </p>
+
+      <div class="card">
+        <form action="/search" method="get">
+          <input name="q" placeholder="Search..." />
+          <input type="hidden" name="k" value="10" />
+          <button type="submit">Search</button>
+        </form>
+        <p class="muted" style="margin: 14px 0 0 0">
+          View <a href="/dashboard">Dashboard</a>
+        </p>
+      </div>
+    </div>
+  </body>
+</html>

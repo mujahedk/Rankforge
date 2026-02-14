@@ -1,0 +1,1 @@
+Search engines use inverted indexes. Ranking can use TF-IDF and PageRank.

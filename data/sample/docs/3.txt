@@ -1,0 +1,1 @@
+PageRank models link authority in graphs. It was used by early web search engines.

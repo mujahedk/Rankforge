@@ -1,0 +1,1 @@
+Graph algorithms include PageRank, BFS, and shortest paths. Graphs model relationships.
