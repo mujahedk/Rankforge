@@ -13,8 +13,6 @@ export PYTHONUNBUFFERED=1
 export RANKFORGE_NUM_SHARDS=3
 export RANKFORGE_INDEX_DIR=var
 
-echo "Using python: $($VENV_PY -c 'import sys; print(sys.executable)')"
-
 echo "Starting Rankforge shards..."
 RANKFORGE_SHARD_ID=0 $VENV_PY -m uvicorn rankforge.services.shard.app.main:app --port 8011 &
 PID1=$!

@@ -29,6 +29,9 @@
       .muted {
         color: #a3a3b2;
       }
+      .small {
+        font-size: 12px;
+      }
       table {
         width: 100%;
         border-collapse: collapse;
@@ -39,6 +42,11 @@
         border-bottom: 1px solid #232331;
         padding: 10px 8px;
         text-align: left;
+        font-size: 13px;
+      }
+      th {
+        color: #a3a3b2;
+        font-weight: 500;
       }
       a {
         color: #9aa6ff;
@@ -46,144 +54,131 @@
       }
       .pill {
         display: inline-block;
-        padding: 4px 10px;
+        padding: 3px 10px;
         border: 1px solid #2b2b3b;
         border-radius: 999px;
         font-size: 12px;
         color: #c9c9da;
+        margin: 2px 4px 2px 0;
+      }
+      .pill-ok {
+        border-color: #2a3b2a;
+        color: #88c988;
+      }
+      .pill-skip {
+        border-color: #2b2b3b;
+        color: #555570;
+      }
+      .metric-value {
+        font-size: 28px;
+        font-weight: 700;
+        margin-top: 4px;
       }
     </style>
   </head>
   <body>
     <div class="wrap">
-      <div
-        style="
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-        "
-      >
+      <div style="display: flex; justify-content: space-between; align-items: center">
         <div>
-          <h1 style="margin: 0">Dashboard</h1>
-          <div class="muted">Rankforge MVP metrics</div>
+          <h1 style="margin: 0">Rankforge</h1>
+          <div class="muted">Observability</div>
         </div>
-        <div>
-          <div style="display: flex; gap: 10px; align-items: center">
-            <a class="pill" href="/">Search</a>
-            <form action="/api/clear_log" method="post" style="margin: 0">
-              <button
-                class="pill"
-                type="submit"
-                style="background: #13131a; cursor: pointer"
-              >
-                Clear log
-              </button>
-            </form>
-          </div>
+        <div style="display: flex; gap: 10px; align-items: center">
+          <a class="pill" href="/">Search</a>
+          <form action="/api/clear_log" method="post" style="margin: 0">
+            <button
+              class="pill"
+              type="submit"
+              style="background: #13131a; cursor: pointer"
+            >
+              Clear log
+            </button>
+          </form>
         </div>
       </div>
 
       <div class="grid" style="margin-top: 18px">
         <div class="card">
-          <div class="muted">Queries (total)</div>
-          <div style="font-size: 28px; font-weight: 700">{{ count }}</div>
+          <div class="muted small">Queries (total)</div>
+          <div class="metric-value">{{ count }}</div>
         </div>
         <div class="card">
-          <div class="muted">Latency p50 (ms)</div>
-          <div style="font-size: 28px; font-weight: 700">{{ p50 }}</div>
+          <div class="muted small">p50 latency (ms)</div>
+          <div class="metric-value">{{ p50 }}</div>
         </div>
         <div class="card">
-          <div class="muted">Latency p95 (ms)</div>
-          <div style="font-size: 28px; font-weight: 700">{{ p95 }}</div>
+          <div class="muted small">p95 latency (ms)</div>
+          <div class="metric-value">{{ p95 }}</div>
         </div>
         <div class="card">
-          <div class="muted">Shards</div>
+          <div class="muted small">Shard services</div>
           <div style="margin-top: 8px">
             {% for s in shards %}
-            <div class="pill" style="margin: 4px 6px 0 0">{{ s }}</div>
+            <a class="pill" href="{{ s.url }}/health" target="_blank" style="margin: 4px 6px 0 0">{{ s.label }}</a>
             {% endfor %}
           </div>
         </div>
       </div>
+
       <div class="grid" style="margin-top: 12px">
         <div class="card">
-          <div class="muted">Docs indexed</div>
-          <div style="font-size: 28px; font-weight: 700">
-            {{ index.num_docs }}
-          </div>
+          <div class="muted small">Docs indexed</div>
+          <div class="metric-value">{{ index.num_docs }}</div>
         </div>
         <div class="card">
-          <div class="muted">Unique terms</div>
-          <div style="font-size: 28px; font-weight: 700">
-            {{ index.num_terms }}
-          </div>
+          <div class="muted small">Unique terms</div>
+          <div class="metric-value">{{ index.num_terms }}</div>
         </div>
         <div class="card">
-          <div class="muted">Total postings</div>
-          <div style="font-size: 28px; font-weight: 700">
-            {{ index.total_postings }}
-          </div>
+          <div class="muted small">Total postings</div>
+          <div class="metric-value">{{ index.total_postings }}</div>
         </div>
         <div class="card">
-          <div class="muted">Index dir</div>
+          <div class="muted small">Index dir</div>
           <div class="pill" style="margin-top: 8px">{{ index.index_dir }}</div>
         </div>
       </div>
-      <div class="card" style="margin-top: 12px">
-        <div style="font-weight: 700">Shard DBs</div>
-        <div class="muted">Stats read directly from SQLite files</div>
 
+      <div class="card" style="margin-top: 12px">
+        <div style="font-weight: 600">Shard DBs</div>
         <table>
           <thead>
             <tr>
               <th>Shard</th>
-              <th>DB Exists</th>
+              <th>Status</th>
+              <th>Postings rows</th>
               <th>Size (KB)</th>
-              <th>Postings Rows</th>
-              <th>DB Path</th>
+              <th>Path</th>
             </tr>
           </thead>
           <tbody>
             {% for s in index.shards %}
             <tr>
               <td>{{ s.shard_id }}</td>
-              <td>{% if s.db_exists %}✅{% else %}❌{% endif %}</td>
-              <td>{{ s.db_kb }}</td>
+              <td>{% if s.db_exists %}<span class="pill pill-ok">online</span>{% else %}<span class="pill">missing</span>{% endif %}</td>
               <td>{{ s.postings_rows }}</td>
+              <td>{{ s.db_kb }}</td>
               <td class="muted small">{{ s.db_path }}</td>
             </tr>
             {% endfor %}
           </tbody>
         </table>
-
-        {% for s in index.shards %} {% if s.error %}
-        <p class="muted small">Shard {{ s.shard_id }} error: {{ s.error }}</p>
-        {% endif %} {% endfor %}
+        {% for s in index.shards %}{% if s.error %}
+        <p class="muted small" style="margin-top: 8px">Shard {{ s.shard_id }} error: {{ s.error }}</p>
+        {% endif %}{% endfor %}
       </div>
 
       <div class="card" style="margin-top: 14px">
-        <div
-          style="
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-          "
-        >
-          <div>
-            <div style="font-weight: 700">Recent Queries</div>
-            <div class="muted">
-              Last {{ query_log|length }} (showing up to 25)
-            </div>
-          </div>
-        </div>
-
+        <div style="font-weight: 600">Recent Queries</div>
+        <div class="muted small">Last {{ query_log|length }} shown (window: 50)</div>
         <table>
           <thead>
             <tr>
               <th>Query</th>
               <th>Results</th>
               <th>Total (ms)</th>
-              <th>Shard times (ms)</th>
+              <th>Shards queried</th>
+              <th>Per-shard (ms)</th>
             </tr>
           </thead>
           <tbody>
@@ -192,15 +187,24 @@
               <td>{{ r.q }}</td>
               <td>{{ r.results }}</td>
               <td>{{ r.total_ms }}</td>
-              <td>{{ r.shard_ms }}</td>
+              <td>
+                <span class="pill {% if r.shards_queried < r.shards_total %}pill-ok{% endif %}">
+                  {{ r.shards_queried }}/{{ r.shards_total }}
+                </span>
+              </td>
+              <td>
+                {% for ms in r.shard_ms %}
+                <span class="pill">{{ ms }} ms</span>
+                {% endfor %}
+              </td>
             </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
 
-      <p class="muted" style="margin-top: 14px">
-        Tip: run a few searches and watch this update live (refresh page).
+      <p class="muted small" style="margin-top: 14px">
+        Refresh to update. Run queries at <a href="/">Search</a>.
       </p>
     </div>
   </body>

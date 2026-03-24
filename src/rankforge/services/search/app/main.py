@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sqlite3
 import statistics
 import time
 from dataclasses import dataclass
-from typing import Any
-import sqlite3
 from pathlib import Path
+from typing import Any
+
 import httpx
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+
+from rankforge.shared import tokenize, stable_hash
 
 app = FastAPI(title="Rankforge Search", version="0.1.0")
 
@@ -23,6 +26,16 @@ DEFAULT_SHARDS = [
     "http://127.0.0.1:8013",
 ]
 
+def _shards_for_query(q: str) -> list[str]:
+    shards = _parse_shards()
+    n = len(shards)
+
+    terms = tokenize(q)
+    if not terms:
+        return shards
+
+    shard_ids = sorted({stable_hash(t) % n for t in terms})
+    return [shards[i] for i in shard_ids]
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
@@ -32,10 +45,7 @@ def _index_dir() -> str:
 
 
 def _read_shard_meta(shard_id: int) -> dict[str, Any]:
-    """
-    Reads lightweight stats from the shard SQLite DB.
-    Works even if shards are not running (dashboard reads files directly).
-    """
+    # Reads directly from the SQLite file — works even if the shard service is down.
     db_path = Path(_index_dir()) / f"index_shard_{shard_id}.sqlite3"
     info: dict[str, Any] = {
         "shard_id": shard_id,
@@ -55,14 +65,12 @@ def _read_shard_meta(shard_id: int) -> dict[str, Any]:
         conn = sqlite3.connect(str(db_path))
         conn.row_factory = sqlite3.Row
 
-        # meta table (we wrote this in the indexer)
         meta_rows = conn.execute("SELECT key, value FROM meta").fetchall()
         meta = {r["key"]: r["value"] for r in meta_rows}
 
         info["num_docs"] = int(meta.get("num_docs", "0"))
         info["num_terms"] = int(meta.get("num_terms", "0"))
 
-        # postings count per shard (fast enough for MVP)
         row = conn.execute("SELECT COUNT(*) AS c FROM postings").fetchone()
         info["postings_rows"] = int(row["c"]) if row else 0
 
@@ -78,8 +86,7 @@ def _read_index_stats() -> dict[str, Any]:
 
     shard_infos = [_read_shard_meta(i) for i in range(shard_count)]
 
-    # For num_docs/num_terms, they should match across shards (we duplicated meta).
-    # Use first shard that has values.
+    # num_docs and num_terms are replicated to every shard; use any that has them.
     num_docs = next((s["num_docs"] for s in shard_infos if isinstance(s.get("num_docs"), int) and s["num_docs"] > 0), 0)
     num_terms = next((s["num_terms"] for s in shard_infos if isinstance(s.get("num_terms"), int) and s["num_terms"] > 0), 0)
 
@@ -101,10 +108,21 @@ class QueryLogRow:
     q: str
     results: int
     total_ms: int
+    shards_queried: int
+    shards_total: int
     shard_ms: list[int]
 
 
 QUERY_LOG: list[QueryLogRow] = []
+
+
+def _log_query(q: str, results: int, total_ms: int, selected: list[str], all_shards: list[str], shard_ms: list[int]) -> None:
+    QUERY_LOG.append(QueryLogRow(
+        ts_ms=_now_ms(), q=q, results=results, total_ms=total_ms,
+        shards_queried=len(selected), shards_total=len(all_shards), shard_ms=shard_ms,
+    ))
+    if len(QUERY_LOG) > 200:
+        del QUERY_LOG[:50]
 
 
 def _parse_shards() -> list[str]:
@@ -137,37 +155,33 @@ async def _fetch_shard(client: httpx.AsyncClient, base: str, q: str, k: int) -> 
         }
 
 
-async def _fanout_to_shards(q: str, k: int) -> tuple[list[dict[str, Any]], list[int]]:
-    shards = _parse_shards()
+async def _fanout_to_shards(q: str, k: int) -> tuple[list[dict[str, Any]], list[int], list[str], list[str]]:
+    all_shards = _parse_shards()
+    selected = _shards_for_query(q)
+    skipped = [s for s in all_shards if s not in selected]
 
-    # Hard time limit so the gateway NEVER hangs.
     timeout = httpx.Timeout(connect=0.5, read=1.5, write=1.0, pool=0.5)
-
     async with httpx.AsyncClient(timeout=timeout) as client:
-        tasks = [_fetch_shard(client, s, q, k) for s in shards]
+        tasks = [_fetch_shard(client, s, q, k) for s in selected]
         payloads = await asyncio.gather(*tasks, return_exceptions=False)
 
     shard_times = [int(p.get("_gateway_shard_ms", 0)) for p in payloads]
-    return list(payloads), shard_times
-
+    return list(payloads), shard_times, selected, skipped
 
 
 def _merge_results(payloads: list[dict[str, Any]], top_k: int) -> list[dict[str, Any]]:
-    """
-    MVP merge:
-    - collect shard results
-    - sort by score desc
-    - take top_k
-
-    Later we'll add:
-      - stable tie-breaking
-      - per-term routing optimization
-      - richer score breakdowns
-    """
-    combined: list[dict[str, Any]] = []
+    # Deduplicate by doc_id, keeping the highest score for each document.
+    # A doc can score on multiple shards if its terms hash to different shards;
+    # we keep the best partial score rather than double-counting.
+    best: dict[int, dict[str, Any]] = {}
     for p in payloads:
-        combined.extend(p.get("results", []))
-    combined.sort(key=lambda x: float(x.get("score", 0.0)), reverse=True)
+        for r in p.get("results", []):
+            doc_id = r.get("doc_id")
+            if doc_id is None:
+                continue
+            if doc_id not in best or float(r.get("score", 0.0)) > float(best[doc_id].get("score", 0.0)):
+                best[doc_id] = r
+    combined = sorted(best.values(), key=lambda x: float(x.get("score", 0.0)), reverse=True)
     return combined[:top_k]
 
 
@@ -179,18 +193,19 @@ def home(request: Request) -> HTMLResponse:
 @app.get("/api/search")
 async def api_search(q: str = Query(..., min_length=1), k: int = 10) -> dict[str, Any]:
     start = _now_ms()
-    payloads, shard_ms = await _fanout_to_shards(q, k)
+    payloads, shard_ms, selected, skipped = await _fanout_to_shards(q, k)
     results = _merge_results(payloads, k)
     total_ms = _now_ms() - start
 
-    QUERY_LOG.append(QueryLogRow(ts_ms=_now_ms(), q=q, results=len(results), total_ms=total_ms, shard_ms=shard_ms))
-    if len(QUERY_LOG) > 200:
-        del QUERY_LOG[:50]  # keep bounded
+    all_shards = _parse_shards()
+    _log_query(q, len(results), total_ms, selected, all_shards, shard_ms)
 
     return {
         "q": q,
         "k": k,
         "total_ms": total_ms,
+        "shards_queried": len(selected),
+        "shards_total": len(all_shards),
         "shards": [{"base": p.get("_shard_base"), "ms": p.get("_gateway_shard_ms"), "shard_id": p.get("shard_id")} for p in payloads],
         "results": results,
     }
@@ -198,24 +213,15 @@ async def api_search(q: str = Query(..., min_length=1), k: int = 10) -> dict[str
 @app.get("/search", response_class=HTMLResponse)
 async def search_page(request: Request, q: str = Query(..., min_length=1), k: int = 10) -> HTMLResponse:
     start = _now_ms()
-    payloads, shard_ms = await _fanout_to_shards(q, k)
+    payloads, shard_ms, selected, skipped = await _fanout_to_shards(q, k)
     results = _merge_results(payloads, k)
     total_ms = _now_ms() - start
 
-    # Log for dashboard
-    QUERY_LOG.append(QueryLogRow(ts_ms=_now_ms(), q=q, results=len(results), total_ms=total_ms, shard_ms=shard_ms))
-    if len(QUERY_LOG) > 200:
-        del QUERY_LOG[:50]
+    all_shards = _parse_shards()
+    _log_query(q, len(results), total_ms, selected, all_shards, shard_ms)
 
-    shards_view = []
-    for p in payloads:
-        shards_view.append(
-            {
-                "base": p.get("_shard_base"),
-                "ms": p.get("_gateway_shard_ms"),
-                "error": p.get("_error"),
-            }
-        )
+    queried_view = [{"base": p.get("_shard_base"), "ms": p.get("_gateway_shard_ms"), "error": p.get("_error")} for p in payloads]
+    skipped_view = [{"base": s} for s in skipped]
 
     return templates.TemplateResponse(
         "results.html",
@@ -224,20 +230,26 @@ async def search_page(request: Request, q: str = Query(..., min_length=1), k: in
             "q": q,
             "k": k,
             "total_ms": total_ms,
-            "shards": shards_view,
+            "shards_queried": queried_view,
+            "shards_skipped": skipped_view,
             "results": results,
         },
     )
 
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request) -> HTMLResponse:
-    # compute p50/p95 over last 50
     recent = QUERY_LOG[-50:]
     totals = [r.total_ms for r in recent] or [0]
     p50 = int(statistics.median(totals))
     p95 = int(sorted(totals)[max(0, int(0.95 * (len(totals) - 1)))]) if len(totals) > 1 else totals[0]
 
     index_stats = _read_index_stats()
+
+    # Build a display-friendly shard list: [{"label": "shard-0 :8011", "url": "http://..."}]
+    shards_display = []
+    for i, url in enumerate(_parse_shards()):
+        port = url.rsplit(":", 1)[-1]
+        shards_display.append({"label": f"shard-{i} :{port}", "url": url})
 
     return templates.TemplateResponse(
         "dashboard.html",
@@ -247,11 +259,10 @@ def dashboard(request: Request) -> HTMLResponse:
             "p50": p50,
             "p95": p95,
             "count": len(QUERY_LOG),
-            "shards": _parse_shards(),
+            "shards": shards_display,
             "index": index_stats,
         },
     )
-
 
 
 @app.get("/api/metrics")

@@ -12,3 +12,4 @@ build/
 # local data artifacts
 var/
 *.sqlite3
+data/generated/

@@ -63,6 +63,18 @@
         color: #c9c9da;
         margin-right: 6px;
       }
+      .pill-ok {
+        border-color: #2a3b2a;
+        color: #88c988;
+      }
+      .pill-skip {
+        border-color: #1e1e2a;
+        color: #44445a;
+      }
+      .pill-err {
+        border-color: #3b2a2a;
+        color: #c98888;
+      }
       .result {
         padding: 16px;
         border-radius: 16px;
@@ -106,9 +118,7 @@
       <div class="row">
         <div class="grow">
           <h1 style="margin: 0">Rankforge</h1>
-          <div class="muted">
-            TF-IDF cosine + PageRank boost • Sharded backend
-          </div>
+          <div class="muted small">TF-IDF cosine + PageRank boost &bull; Sharded backend</div>
         </div>
         <div>
           <a class="pill" href="/dashboard">Dashboard</a>
@@ -126,39 +136,43 @@
 
         <div class="divider"></div>
 
-        <div class="row">
-          <div class="muted small">Query:</div>
-          <div class="pill">{{ q }}</div>
-          <div class="muted small">Total:</div>
-          <div class="pill">{{ total_ms }} ms</div>
-          <div class="muted small">Results:</div>
-          <div class="pill">{{ results|length }}</div>
+        <div class="row" style="flex-wrap: wrap; gap: 8px">
+          <span class="muted small">Query:</span>
+          <span class="pill">{{ q }}</span>
+          <span class="muted small">Total:</span>
+          <span class="pill">{{ total_ms }} ms</span>
+          <span class="muted small">Results:</span>
+          <span class="pill">{{ results|length }}</span>
         </div>
 
-        <div style="margin-top: 10px">
-          <div class="muted small" style="margin-bottom: 6px">
-            Shard timings
-          </div>
-          {% for s in shards %} {% if s.error %}
-          <span class="pill">❌ {{ s.base }} ({{ s.ms }} ms)</span>
-          {% else %}
-          <span class="pill">✅ {{ s.base }} ({{ s.ms }} ms)</span>
-          {% endif %} {% endfor %}
+        <div style="margin-top: 12px">
+          <div class="muted small" style="margin-bottom: 6px">Shard routing</div>
+          {% for s in shards_queried %}
+            {% if s.error %}
+            <span class="pill pill-err">&#10007; {{ s.base }} ({{ s.ms }} ms)</span>
+            {% else %}
+            <span class="pill pill-ok">&#10003; {{ s.base }} ({{ s.ms }} ms)</span>
+            {% endif %}
+          {% endfor %}
+          {% for s in shards_skipped %}
+          <span class="pill pill-skip">&#8722; {{ s.base }} (skipped)</span>
+          {% endfor %}
         </div>
       </div>
 
       {% if results|length == 0 %}
       <div class="card" style="margin-top: 14px">
-        <div class="muted">No results. Try a different query.</div>
+        <div class="muted">No results for this query.</div>
       </div>
-      {% endif %} {% for r in results %}
+      {% endif %}
+
+      {% for r in results %}
       <div class="result">
         <p class="title">{{ r.title }}</p>
         <div class="muted small">{{ r.url }}</div>
         <p class="snippet">{{ r.snippet }}</p>
-
         <div class="meta">
-          <div class="kv">final: <b>{{ "%.4f"|format(r.score) }}</b></div>
+          <div class="kv">score: <b>{{ "%.4f"|format(r.score) }}</b></div>
           <div class="kv">cosine: {{ "%.4f"|format(r.score_cosine) }}</div>
           <div class="kv">pagerank: {{ "%.4f"|format(r.pagerank) }}</div>
         </div>

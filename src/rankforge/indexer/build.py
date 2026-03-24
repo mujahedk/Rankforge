@@ -3,29 +3,12 @@ from __future__ import annotations
 import csv
 import math
 import os
-import re
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Tuple
+from typing import Dict, List, Tuple
 
-WORD_RE = re.compile(r"[a-z0-9]+")
-
-
-def stable_hash(s: str) -> int:
-    """
-    Deterministic hash (unlike Python's built-in hash which is randomized per process).
-    We use a simple FNV-1a variant for stability.
-    """
-    h = 2166136261
-    for ch in s.encode("utf-8"):
-        h ^= ch
-        h = (h * 16777619) & 0xFFFFFFFF
-    return h
-
-
-def tokenize(text: str) -> List[str]:
-    return WORD_RE.findall(text.lower())
+from rankforge.shared import stable_hash, tokenize
 
 
 @dataclass
@@ -82,7 +65,6 @@ def compute_pagerank(num_docs: int, edges: List[Tuple[int, int]], d: float = 0.8
         new = [base for _ in range(num_docs)]
         dangling_sum = sum(pr[i] for i in range(num_docs) if len(outlinks[i]) == 0)
 
-        # Distribute dangling mass equally
         dangling_contrib = d * dangling_sum / num_docs
         for j in range(num_docs):
             new[j] += dangling_contrib
@@ -120,7 +102,6 @@ def init_db(db_path: Path) -> sqlite3.Connection:
           score REAL NOT NULL
         );
 
-        -- postings: one row per (term, doc)
         CREATE TABLE IF NOT EXISTS postings (
           term TEXT NOT NULL,
           doc_id INTEGER NOT NULL,
@@ -163,7 +144,6 @@ def build_index(sample_dir: str = "data/sample", out_dir: str = "var", shards: i
     edges = read_edges(edges_path) if edges_path.exists() else []
     pr = compute_pagerank(num_docs=num_docs, edges=edges)
 
-    # TF and DF
     tf: Dict[Tuple[str, int], float] = {}
     df: Dict[str, int] = {}
 
@@ -177,13 +157,12 @@ def build_index(sample_dir: str = "data/sample", out_dir: str = "var", shards: i
             tf[(term, d.doc_id)] = float(c)
             df[term] = df.get(term, 0) + 1
 
-    # IDF + TF-IDF and doc norms
+    # Smoothed IDF prevents division-by-zero and reduces dominance of rare
+    # terms in tiny corpora: log((N+1)/(df+1)) + 1
     idf: Dict[str, float] = {}
     for term, docfreq in df.items():
-        # smooth: avoid division by 0, and keep stable for small corpora
         idf[term] = math.log((num_docs + 1) / (docfreq + 1)) + 1.0
 
-    # compute tf-idf and norms
     doc_norm_sq: Dict[int, float] = {d.doc_id: 0.0 for d in docs}
     tfidf: Dict[Tuple[str, int], float] = {}
 
@@ -197,7 +176,6 @@ def build_index(sample_dir: str = "data/sample", out_dir: str = "var", shards: i
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    # Init shard DBs
     conns: List[sqlite3.Connection] = []
     db_paths: List[Path] = []
     for shard_id in range(shards):
@@ -208,7 +186,8 @@ def build_index(sample_dir: str = "data/sample", out_dir: str = "var", shards: i
         conns.append(conn)
         db_paths.append(p)
 
-    # Insert docs + pagerank into all shards (duplication for simplicity)
+    # docs, pagerank, and norms are replicated to every shard so each shard
+    # can independently return full result metadata without cross-shard joins.
     for conn in conns:
         conn.executemany(
             "INSERT INTO docs(doc_id,title,url,snippet) VALUES (?,?,?,?)",
@@ -240,7 +219,8 @@ def build_index(sample_dir: str = "data/sample", out_dir: str = "var", shards: i
             ],
         )
 
-    # Insert postings into correct shard by term hash
+    # Route each posting to the shard that owns its term.
+    # Same hash function used at query time to find the right shard.
     for (term, doc_id), w in tfidf.items():
         shard_id = stable_hash(term) % shards
         conn = conns[shard_id]
@@ -260,4 +240,6 @@ def build_index(sample_dir: str = "data/sample", out_dir: str = "var", shards: i
 
 
 if __name__ == "__main__":
-    build_index()
+    import sys
+    corpus = sys.argv[1] if len(sys.argv) > 1 else "data/sample"
+    build_index(sample_dir=corpus)

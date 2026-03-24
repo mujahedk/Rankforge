@@ -1,0 +1,83 @@
+version: "3.9"
+
+# All services share the same image; the difference is which command they run
+# and which env vars they receive.
+#
+# Usage:
+#   docker compose run --rm indexer          # build SQLite shard DBs (one-time)
+#   docker compose up gateway shard-0 shard-1 shard-2
+#
+# Or start everything (indexer runs first, then exits):
+#   docker compose up
+
+services:
+
+  indexer:
+    build: .
+    command: python scripts/generate_corpus.py && python -m rankforge.indexer.build data/generated
+    volumes:
+      - ./var:/app/var
+    environment:
+      RANKFORGE_INDEX_DIR: var
+      RANKFORGE_NUM_SHARDS: "3"
+
+  shard-0:
+    build: .
+    command: python -m uvicorn rankforge.services.shard.app.main:app --host 0.0.0.0 --port 8011
+    ports:
+      - "8011:8011"
+    volumes:
+      - ./var:/app/var
+    environment:
+      RANKFORGE_SHARD_ID: "0"
+      RANKFORGE_NUM_SHARDS: "3"
+      RANKFORGE_INDEX_DIR: var
+    depends_on:
+      indexer:
+        condition: service_completed_successfully
+
+  shard-1:
+    build: .
+    command: python -m uvicorn rankforge.services.shard.app.main:app --host 0.0.0.0 --port 8012
+    ports:
+      - "8012:8012"
+    volumes:
+      - ./var:/app/var
+    environment:
+      RANKFORGE_SHARD_ID: "1"
+      RANKFORGE_NUM_SHARDS: "3"
+      RANKFORGE_INDEX_DIR: var
+    depends_on:
+      indexer:
+        condition: service_completed_successfully
+
+  shard-2:
+    build: .
+    command: python -m uvicorn rankforge.services.shard.app.main:app --host 0.0.0.0 --port 8013
+    ports:
+      - "8013:8013"
+    volumes:
+      - ./var:/app/var
+    environment:
+      RANKFORGE_SHARD_ID: "2"
+      RANKFORGE_NUM_SHARDS: "3"
+      RANKFORGE_INDEX_DIR: var
+    depends_on:
+      indexer:
+        condition: service_completed_successfully
+
+  gateway:
+    build: .
+    command: python -m uvicorn rankforge.services.search.app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./var:/app/var
+    environment:
+      RANKFORGE_SHARDS: "http://shard-0:8011,http://shard-1:8012,http://shard-2:8013"
+      RANKFORGE_INDEX_DIR: var
+      RANKFORGE_NUM_SHARDS: "3"
+    depends_on:
+      - shard-0
+      - shard-1
+      - shard-2
