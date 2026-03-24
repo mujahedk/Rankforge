@@ -8,6 +8,9 @@ and merges results. Includes a **live dashboard** for latency and index observab
 
 ---
 
+## Dashboard
+![Rankforge Search Engine](demo-photos/rankforge-search-engine.png)
+
 ## What it demonstrates
 
 - **Term-hash shard routing** — `shard_id = stable_hash(term) % 3` at index and query time
@@ -40,6 +43,8 @@ make start     # starts services + seeds queries in ~10 seconds
 | http://127.0.0.1:8000/ | Search UI |
 | http://127.0.0.1:8000/dashboard | Observability dashboard |
 | http://127.0.0.1:8000/api/search?q=pagerank | JSON API |
+
+![Rankforge Dashboard](demo-photos/rankforge-search-dashboard.png)
 
 **All commands:**
 
@@ -85,6 +90,10 @@ Services started by `make demo` / `make start`:
 **Sharding:** Postings are partitioned at index time by `stable_hash(term) % 3`.
 At query time, the gateway applies the same hash to route each term to the shard that
 owns it, querying only the shards needed.
+
+![Rankforge Search Result](demo-photos/rankforge-search-result.png)
+
+![Rankforge Recent Queries](demo-photos/rankforge-recent-queries.png)
 
 **Routing efficiency:** A single-term query touches 1 of 3 shards (~66% load reduction).
 Multi-term queries touch 1–3 shards depending on hash distribution.
@@ -214,41 +223,6 @@ gradient descent
 graph algorithms
 information retrieval
 ```
-
----
-
-## Deployment
-
-### Docker Compose (recommended)
-
-```bash
-# Build the image and run the full stack
-docker compose up
-
-# Or step by step:
-docker compose run --rm indexer          # build index once
-docker compose up shard-0 shard-1 shard-2 gateway
-```
-
-The `docker-compose.yml` defines:
-- `indexer` — generates the 10k corpus and builds SQLite shard DBs, then exits
-- `shard-0 / shard-1 / shard-2` — shard services (start after indexer completes)
-- `gateway` — search gateway + dashboard (starts after shards are up)
-
-All services share a `./var` volume for the SQLite files.
-
-### Cloud deployment (Railway / Render / Fly.io)
-
-This project requires **persistent disk** (for SQLite) and **4 long-lived HTTP processes**.
-Vercel is not suitable — it runs serverless functions with no persistent storage.
-
-Recommended platforms:
-- **[Railway](https://railway.app)** — supports multiple services with persistent volumes; straightforward Docker deployment
-- **[Render](https://render.com)** — supports Docker services with persistent disks on paid plans
-- **[Fly.io](https://fly.io)** — Docker-based, persistent volumes available, generous free tier
-
-For any cloud deployment: run the `indexer` service first to populate the shared volume,
-then start the shard and gateway services pointing at the same volume path.
 
 ---
 
